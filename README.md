@@ -1,38 +1,56 @@
-# SOLID principles for system development
+# SOLID Principles for System Development
 
-An intern I worked with once asked me to help debug an API. The entire production codebase was in a single `app.py` file with more than 3,500 lines. Routes, business logic, database access, and everything else lived together.
+A while back, an intern at the company I was working at asked me to help them track down a bug in their API. Fair enough, debugging is part of the job. I pulled up the codebase and was met with a single `app.py` file, somewhere past 3500 lines. Routes, business logic, database calls, everything in one place. This was a production API.
 
-Finding a simple bug meant scrolling between unrelated sections, checking requests in Postman, losing context, and repeating the process.
+Finding the bug meant scrolling up and down, cross-referencing lines, losing context, going back to Postman, repeating. It took far longer than it should have for what turned out to be a fairly simple issue.
 
-After fixing it, I asked why the project had been built that way. The answer was simple: keeping everything in one file had been easier while getting the API working.
+After we fixed it, I asked them why everything was in one file. They said it was easier. And I get the instinct. When you're moving fast and just trying to get something working, structure feels like overhead. But in a production API that's going to grow, that tradeoff flips quickly. I showed them a project I had structured differently, with clear separation between routes, logic, and data access.
 
-That approach can be reasonable for a small script or university assignment. It becomes difficult to maintain when the application grows, gains more endpoints, or has several developers working on it.
+After that conversation I did go back and look at some of my earlier repos from university. They had long single files too, but the context was different. Small assignments, self-contained scripts, things that were never meant to scale. That's a reasonable choice for what they were. A production API with multiple endpoints and team members working on it is a different situation entirely, and that's exactly where structure starts to matter.
 
-The codebase was mostly AI-generated. That was not unusual. AI can produce working code quickly, but maintainable structure still depends on the instructions and architectural decisions behind that code.
+The codebase was largely AI-generated, which makes sense. It's how a lot of people build things now. AI is good at producing code that works. Structure is a separate concern, and it's one that still requires intentional thought regardless of how the code gets written.
 
-That experience pushed me to learn SOLID properly. The principles are useful because they give developers a way to recognise structural problems before those problems spread through a codebase.
+That experience is what pushed me to properly understand SOLID. Not as a set of rules to follow, but as a way of thinking about how to write software that doesn't become a burden as it grows. This guide is my attempt to explain it the way I wish someone had explained it to me.
 
-## SOLID
+---
 
-SOLID is a set of software design principles associated with Robert C. Martin and object-oriented software design. The principles focus on keeping software easier to change as requirements grow.
+## Table of Contents
 
-They are commonly used alongside ideas such as DRY (Don't Repeat Yourself) and KISS (Keep It Simple). SOLID focuses mainly on how responsibilities and dependencies are organised.
+1. [What SOLID Is](#what-solid-is)
+2. [The Five Principles](#the-five-principles)
+   - [Single Responsibility](#single-responsibility)
+   - [Open/Closed](#openclosed)
+   - [Liskov Substitution](#liskov-substitution)
+   - [Interface Segregation](#interface-segregation)
+   - [Dependency Inversion](#dependency-inversion)
+3. [SOLID at the System Level](#solid-at-the-system-level)
+4. [SOLID and AI-Generated Code](#solid-and-ai-generated-code)
+5. [Knowing When to Hold Back](#knowing-when-to-hold-back)
+6. [Quick Reference](#quick-reference)
 
-The acronym stands for:
+---
 
-* Single Responsibility Principle
-* Open/Closed Principle
-* Liskov Substitution Principle
-* Interface Segregation Principle
-* Dependency Inversion Principle
+## What SOLID Is
 
-## Single Responsibility Principle
+SOLID is a set of five design principles documented by Robert C. Martin in the early 2000s. Each one addresses a specific way that software tends to become hard to change over time. They came from the object-oriented world, but the thinking applies to most systems: backend services, microservices, APIs, SDKs, frontend components.
+
+The principles pair well with other ideas you've probably come across, like DRY (Don't Repeat Yourself) and KISS (Keep It Simple). SOLID sits at the structural level. It's specifically about how you organize code so that changes in one area don't create unexpected problems somewhere else.
+
+---
+
+## The Five Principles
+
+---
+
+### Single Responsibility
 
 > A class should have one reason to change.
 
-A class becomes harder to maintain when it owns several unrelated responsibilities.
+This is the one that would have saved that 3500-line `app.py`.
 
-Consider an order service that validates input, calculates totals, writes to the database, and sends confirmation emails:
+When a module owns multiple concerns, changes in any one of them can affect the others. Not always obviously, and not always immediately, which is actually what makes it dangerous. You change the email template and something in the order calculation breaks. You update the database query and an unrelated validation stops working. The connection isn't clear because the responsibilities were never clearly separated.
+
+Here's what the problem looks like in a smaller but familiar shape:
 
 ```python
 class OrderService:
@@ -41,7 +59,6 @@ class OrderService:
             raise ValueError("Order must contain items")
 
         total = sum(item["price"] for item in order_data["items"])
-
         self._save_to_database(order_data, total)
         self._send_confirmation_email(order_data)
 
@@ -52,9 +69,9 @@ class OrderService:
         print("Sending confirmation email...")
 ```
 
-Changing how confirmation emails are sent requires editing the same class that contains pricing and persistence logic. Tests for one responsibility can also require setup for unrelated responsibilities.
+Validation, calculation, persistence, notification. All in one class. The moment you need to change how emails are sent, you're opening the same file as your pricing logic. That's where unintended breakage quietly starts.
 
-Separating those concerns gives each class a clearer job:
+Splitting by concern changes this:
 
 ```python
 class OrderValidator:
@@ -92,15 +109,17 @@ class OrderService:
         self.email_service.send_confirmation(order_data)
 ```
 
-Each component can now change and be tested independently.
+Now each piece has one job and one owner. A useful way to check if you've got this right: each class should be testable on its own without needing to set up a bunch of unrelated things to do it.
 
-## Open/Closed Principle
+---
+
+### Open/Closed
 
 > Software should be open for extension but closed for modification.
 
-Once code is stable, adding new behaviour should ideally require extending it rather than repeatedly editing the same implementation.
+Once a module is stable and tested, adding new behavior should mean writing new code, not editing what's already working. Editing stable code always carries some risk of breaking something that was fine before.
 
-A payment processor built around conditionals becomes harder to maintain as new payment methods are added:
+A pattern that violates this shows up constantly in payment systems:
 
 ```python
 class PaymentProcessor:
@@ -115,9 +134,7 @@ class PaymentProcessor:
             raise ValueError("Unsupported payment type")
 ```
 
-Every new payment method requires another modification to `PaymentProcessor`.
-
-An abstraction allows payment methods to be added independently:
+Every new payment method means opening this file and modifying it. The chain gets longer, and every change risks the existing ones. Compare that to pushing the variation outward:
 
 ```python
 from abc import ABC, abstractmethod
@@ -144,15 +161,17 @@ class PaymentProcessor:
         payment_method.process(amount)
 ```
 
-Adding another payment method now means implementing `PaymentMethod`. The processor does not need to change.
+Adding crypto support now means writing a new class. The processor stays untouched. Credit card and PayPal flows can't be accidentally broken by a new addition.
 
-## Liskov Substitution Principle
+---
 
-> Subtypes must be usable wherever their base types are expected without changing expected behaviour.
+### Liskov Substitution
 
-Inheritance works only when the subtype preserves the behaviour promised by its parent.
+> Subtypes must be substitutable for their base types without breaking the behavior callers expect.
 
-Consider a mutable `Rectangle`:
+This one is named after Barbara Liskov, who formalized the idea in 1987. The practical version: if you write code that works with a parent type, it should work correctly with any subtype, without needing to know which one it's dealing with.
+
+The classic example uses shapes, and it's worth going through because it shows how a violation can look completely reasonable:
 
 ```python
 class Rectangle:
@@ -168,11 +187,8 @@ class Rectangle:
 
     def area(self) -> float:
         return self.width * self.height
-```
 
-It may seem reasonable for `Square` to inherit from it:
 
-```python
 class Square(Rectangle):
     def set_width(self, width: float):
         self.width = width
@@ -183,18 +199,16 @@ class Square(Rectangle):
         self.height = height
 ```
 
-The problem appears when code expects width and height to change independently:
+A square is a rectangle, geometrically. But look at what happens in code that treats them the same:
 
 ```python
 def resize(rect: Rectangle):
     rect.set_width(5)
     rect.set_height(10)
-    assert rect.area() == 50
+    assert rect.area() == 50  # fails when rect is actually a Square
 ```
 
-That works for `Rectangle` and fails for `Square`.
-
-A better abstraction gives both shapes the behaviour they genuinely share:
+The caller had every right to expect that setting width and height independently would work. Passing a `Square` silently breaks that. The fix is to rethink the abstraction rather than force the inheritance:
 
 ```python
 from abc import ABC, abstractmethod
@@ -223,13 +237,15 @@ class Square(Shape):
         return self.side ** 2
 ```
 
-Both fulfil the `Shape` contract without introducing unexpected behaviour.
+Both now extend `Shape` honestly. Neither surprises anything that uses them. The broader point is that inheritance should reflect a real behavioral relationship, not just a structural shortcut.
 
-## Interface Segregation Principle
+---
 
-> Clients should not be forced to depend on methods they do not use.
+### Interface Segregation
 
-Large interfaces often force implementations to provide methods that do not apply to them.
+> Clients should not be forced to depend on methods they don't use.
+
+When an interface grows large, implementing it means providing methods that have nothing to do with the class that's implementing them. That leads to empty stubs, misleading `NotImplementedError` raises, and contracts that don't reflect reality.
 
 ```python
 class Worker:
@@ -243,9 +259,9 @@ class Worker:
         pass
 ```
 
-This works for a human worker, but a robot cannot meaningfully implement `eat()` or `sleep()`.
+Works fine for a human. A `Robot` implementing this interface has to deal with `eat()` and `sleep()` despite neither applying. The interface is lying about what it represents.
 
-Smaller interfaces describe the capabilities more accurately:
+Smaller interfaces fix this cleanly:
 
 ```python
 from abc import ABC, abstractmethod
@@ -276,15 +292,17 @@ class Robot(Workable):
         print("Robot working")
 ```
 
-Each class implements only the behaviour that applies to it.
+Each class carries only the contract that applies to it. The same idea scales to API design. One large generic endpoint that does everything for everyone tends to become harder to maintain than focused endpoints with clear responsibilities.
 
-The same idea applies to API and service design. Contracts are easier to maintain when consumers depend only on the operations they need.
+---
 
-## Dependency Inversion Principle
+### Dependency Inversion
 
-> High-level modules should not depend directly on low-level implementation details. Both should depend on abstractions.
+> High-level modules should not depend on low-level modules. Both should depend on abstractions.
 
-Business logic becomes harder to test and change when it creates infrastructure dependencies directly.
+This is probably the one with the most practical impact on day-to-day work.
+
+Business logic shouldn't care whether data lives in MySQL or Postgres, whether emails go through SendGrid or SES, whether events are on Kafka or RabbitMQ. When it does care, swapping infrastructure means touching business logic, and testing means standing up real infrastructure. Both are problems that compound over time.
 
 ```python
 class MySQLDatabase:
@@ -300,9 +318,7 @@ class UserService:
         self.database.save(user)
 ```
 
-`UserService` now depends directly on MySQL. Changing databases requires changing the service, and testing it may require database infrastructure.
-
-Depending on an abstraction removes that coupling:
+`UserService` knows it's talking to MySQL. That's a detail it has no business knowing. Inverting the dependency:
 
 ```python
 from abc import ABC, abstractmethod
@@ -333,85 +349,68 @@ class UserService:
 
     def create_user(self, user: dict) -> None:
         self.database.save(user)
-```
 
-Production code can use MySQL:
 
-```python
+# Production
 service = UserService(database=MySQLDatabase())
-```
 
-Tests can use an in-memory implementation:
-
-```python
+# Tests, no real infrastructure needed
 service = UserService(database=InMemoryDatabase())
 ```
 
-`UserService` depends on the `Database` contract rather than a specific database implementation. Infrastructure can change without rewriting the business logic.
+Now the service works with anything that satisfies the `Database` contract. Tests run without a real database. Switching infrastructure is a configuration decision, not a code change. This is what Clean Architecture and Hexagonal Architecture are both built on. Business logic at the center, infrastructure at the edges, connected through well-defined interfaces.
 
-This dependency direction is also central to architectures such as Clean Architecture and Hexagonal Architecture.
+---
 
-## SOLID at the system level
+## SOLID at the System Level
 
-The same principles can be applied beyond individual classes.
+These principles don't stop at the class boundary. The same thinking applies at the service and architecture level.
 
-A service responsible for authentication, order processing, and email delivery has several reasons to change. A platform that requires modifications to existing code whenever a new integration is added is difficult to extend safely. An application where business logic directly depends on database details is tightly coupled to its infrastructure.
+A microservice that handles authentication, order processing, and email notifications is doing too much, and the teams working on it will eventually start stepping on each other. A platform that requires internal modification every time a new client integration is onboarded isn't following Open/Closed. A system where every layer of the application knows about the database schema has the dependency direction backwards.
 
-These choices affect deployment risk, testing, maintenance, and how easily developers can understand a system.
+These aren't abstract concerns. They show up in how fast a team can ship, how risky deployments feel, and how long it takes to onboard someone new. SOLID at the architecture level is what keeps systems workable as they grow.
 
-## SOLID and AI-generated code
+---
 
-AI coding tools can produce functional code quickly, but they usually respond to the structure requested in the prompt.
+## SOLID and AI-Generated Code
 
-A prompt such as:
+That 3500-line `app.py` is a good example of something worth understanding about AI-generated code. The code worked. It just wasn't structured for longevity, and that's not a flaw in the tool. It's a reflection of what was asked for. AI coding tools are good at producing functional code quickly. They tend to merge concerns, reach for conditionals instead of abstractions, hardcode dependencies, and duplicate logic. Not because they're bad tools, but because "make this work" and "make this maintainable" are different prompts.
 
-```text
-Build an order service.
-```
+The engineers who get the most out of AI assistance bring architectural intent to what they ask for. Asking for an order service where validation, logic, and persistence are separated gets a different result than just asking for an order service. Asking for a new payment method class that implements an existing interface gets a different result than asking to add payment support. The vocabulary that SOLID gives you is directly useful here. It lets you describe what you want structurally, not just functionally.
 
-leaves most architectural decisions unspecified.
+AI can also help move in the other direction. If you have a class doing too much, you can ask it to identify the responsibilities and suggest how to split them. If a conditional keeps growing, you can ask what abstraction might replace it. It works reasonably well when you know what outcome you're looking for.
 
-A more deliberate request might say:
+---
 
-```text
-Build an order service with separate validation, business logic,
-persistence, and notification components. Depend on interfaces for
-infrastructure dependencies.
-```
+## Knowing When to Hold Back
 
-The second prompt gives the tool architectural constraints as well as functional requirements.
+Not every project needs all of this. A script that runs once doesn't need an abstract base class. A prototype you're validating doesn't need dependency injection. Some things that look like violations are just code that genuinely belongs together.
 
-SOLID terminology is useful when working with AI because it provides precise language for those constraints.
+The risk of applying SOLID too rigidly is ending up with a system that's impressively structured and practically confusing. Interfaces for behavior that never varies, injection frameworks for applications with two dependencies, inheritance hierarchies for code that never gets subclassed. Premature abstraction is its own form of debt.
 
-It is also useful during refactoring. A developer can ask an AI tool to identify unrelated responsibilities in a class, replace a growing conditional with an appropriate abstraction, or isolate infrastructure dependencies behind interfaces.
+The more useful approach is to treat these principles as something to reach for when you feel friction. The same class being changed for three different reasons is a signal. A conditional chain that keeps growing is pointing somewhere. A test that requires a real database to verify business logic is telling you something about the dependency structure. SOLID gives you the patterns to respond to those signals. Whether and when to respond is still a judgment call.
 
-The developer still needs to decide whether those changes improve the codebase.
+---
 
-## Applying SOLID selectively
+## Quick Reference
 
-SOLID does not need to be applied to every piece of software.
+| Principle | Core idea |
+|-----------|-----------|
+| Single Responsibility | One class, one reason to change |
+| Open/Closed | Add behavior through new code, not edits to existing code |
+| Liskov Substitution | Subtypes honor the contracts of their parents |
+| Interface Segregation | Interfaces should fit their implementors, not the other way around |
+| Dependency Inversion | Business logic depends on abstractions, not infrastructure details |
 
-A one-off script may not need dependency injection. A prototype may not benefit from several interfaces and abstractions. Code that is unlikely to vary does not automatically need an extension point.
+---
 
-Overusing the principles can make a small system harder to understand. Extra interfaces, inheritance hierarchies, and dependency-injection layers create their own maintenance cost.
+## Further Reading
 
-Apply the principles when the code gives you a reason to. A class changing for unrelated requirements, a conditional that grows whenever a feature is added, or a business-logic test that requires a real database can all indicate that the current structure needs attention.
+- [Clean Code](https://www.oreilly.com/library/view/clean-code-a/9780136083238/) by Robert C. Martin
+- [Clean Architecture](https://www.oreilly.com/library/view/clean-architecture-a/9780134494272/) by Robert C. Martin
+- [Refactoring](https://martinfowler.com/books/refactoring.html) by Martin Fowler
+- [A Philosophy of Software Design](https://web.stanford.edu/~ouster/cgi-bin/book.php) by John Ousterhout
 
-## Quick reference
+---
 
-| Principle             | Core idea                                                                       |
-| --------------------- | ------------------------------------------------------------------------------- |
-| Single Responsibility | One class should have one reason to change                                      |
-| Open/Closed           | Extend behaviour without repeatedly modifying stable code                       |
-| Liskov Substitution   | Subtypes must preserve the behaviour expected from their parent types           |
-| Interface Segregation | Interfaces should contain only the behaviour their clients need                 |
-| Dependency Inversion  | Business logic should depend on abstractions rather than infrastructure details |
-
-## Further reading
-
-* *Clean Code* by Robert C. Martin
-* *Clean Architecture* by Robert C. Martin
-* *Refactoring* by Martin Fowler
-* *A Philosophy of Software Design* by John Ousterhout
-
-Contributions are welcome. If you find an error or want to add an example in another language, open a pull request.
+*Contributions welcome. If you spot an error or want to add an example in another language, open a pull request.*
